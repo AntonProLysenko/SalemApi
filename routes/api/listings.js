@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const listingsCtrl = require('../../controllers/api/listings');
+const ensureLoggedIn = require('../../config/ensureLoggedIn');
+const upload = require('../../config/uploadImages');
 
 
 //INDUCES
@@ -14,11 +16,14 @@ router.get('/shortAll', listingsCtrl.getAllSummary);
 //NEW
 // router.get('/new', listingsCtrl.newListing)
 //DELETE
-router.delete('/:id', listingsCtrl.deleteListing)
+router.delete('/:id', ensureLoggedIn, listingsCtrl.deleteListing)
 //UPDATE
-router.put('/:id', listingsCtrl.updateListing);
+router.put('/:id', ensureLoggedIn, listingsCtrl.updateListing);
 //CREATE
-router.post('/new', listingsCtrl.createListing)
+router.post('/new', ensureLoggedIn, listingsCtrl.createListing)
+//PHOTOS
+router.post('/photos', ensureLoggedIn, upload.single('photo'), listingsCtrl.uploadPhoto)
+router.post('/photos/delete', ensureLoggedIn, listingsCtrl.deletePhoto)
 //EDIT
 // router.get("/:id/edit",listingsCtrl.showListing)
 //SHOW

@@ -1,5 +1,7 @@
 const express = require("express")
+const stream = require("stream")
 const Listing = require("../../models/listing")
+const cloudinary = require("../../config/cloudinary")
 
 let currentListing = {id:null, available: null}
 
@@ -13,9 +15,56 @@ module.exports = {
     deleteListing,
     updateListing,
     createListing,
+    uploadPhoto,
+    deletePhoto,
     //edit
     showListing
   };
+
+// Uploads a photo buffer to Cloudinary. Wrapped in a Promise so the callback-based
+// upload_stream API can be awaited like the rest of this file's async functions.
+function uploadBufferToCloudinary(buffer) {
+  return new Promise(function(resolve, reject) {
+    const uploadStream = cloudinary.uploader.upload_stream({ folder: "salemcrown-listings" }, function(err, result) {
+      if (err) {
+        reject(err)
+      } else {
+        resolve(result)
+      }
+    })
+    const readable = stream.Readable.from(buffer)
+    readable.pipe(uploadStream)
+  })
+}
+
+async function uploadPhoto(req, res) {
+  try {
+    if (!req.file) {
+      res.status(400).json({ msg: "No photo file was sent" })
+      return
+    }
+    const result = await uploadBufferToCloudinary(req.file.buffer)
+    res.status(201).json({ url: result.secure_url, publicId: result.public_id })
+  } catch (e) {
+    console.error("Photo upload error:", e)
+    res.status(400).json({ msg: e.message })
+  }
+}
+
+async function deletePhoto(req, res) {
+  try {
+    const publicId = req.body.publicId
+    if (!publicId) {
+      res.status(400).json({ msg: "publicId is required" })
+      return
+    }
+    await cloudinary.uploader.destroy(publicId)
+    res.status(200).json({ publicId: publicId })
+  } catch (e) {
+    console.error("Photo delete error:", e)
+    res.status(400).json({ msg: e.message })
+  }
+}
 
 //INDUCES
 //INDEX
@@ -60,7 +109,8 @@ async function countAvailable(req, res) {
 async function getAvailableSummary(req, res) {
   try{
     console.log('Getting Summary of Available listings')
-    const listings = await Listing.find({available: true}).select('_id title rent selectedFile1 updatedAt available')
+    // old: const listings = await Listing.find({available: true}).select('_id title rent selectedFile1 updatedAt available')
+    const listings = await Listing.find({available: true}).select('_id title rent photos updatedAt available')
     console.log(`Got Available listings summary: ${listings}`)
     res.status(200).json(listings);
   }catch(e){
@@ -72,7 +122,8 @@ async function getAvailableSummary(req, res) {
 async function getAllSummary(req, res) {
   try{
     console.log('Getting Summary of ALL listings')
-    const listings = await Listing.find({}).select('_id title rent selectedFile1 updatedAt available')
+    // old: .select('_id title rent selectedFile1 updatedAt available')
+    const listings = await Listing.find({}).select('_id title rent photos updatedAt available')
     console.log(`Got ALL listings summary: ${listings}`)
     res.status(200).json(listings);
   }catch(e){
@@ -99,8 +150,13 @@ async function deleteListing(req,res){
     // console.log(req.body)
     // res.redirect("/principal")
     const deletedListing = await Listing.findByIdAndDelete(req.body._id)
+    if (deletedListing && deletedListing.photos) {
+      for (let i = 0; i < deletedListing.photos.length; i++) {
+        await cloudinary.uploader.destroy(deletedListing.photos[i].publicId)
+      }
+    }
     res.status(200).json({...deletedListing, status: 201})
-   
+
   } catch (error) {
     res.status(400).json({msg:error.message})
   }
