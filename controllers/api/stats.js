@@ -1,5 +1,7 @@
-const express = require("express")
-const Stat = require("../../models/stat")
+const { isIP } = require("node:net");
+const Stat = require("../../models/stat");
+
+const VISITOR_STATS_ID = "65ce67076d2f7f56c1057959";
 
 module.exports = {
   indexStats,
@@ -8,38 +10,44 @@ module.exports = {
   wakeUp
 };
 
-// router.post('/stats', statCtrl.updateStats)
-async function addStat(req, res){
-  
+function locationName(value) {
+  return typeof value === "string" ? value.trim().slice(0, 120) : "";
+}
+
+async function addStat(req, res) {
+  const entry = Array.isArray(req.body) ? req.body[1] : null;
+  const ip = typeof entry?.ip === "string" ? entry.ip.trim() : "";
+  const { year, month, day } = entry ?? {};
+  if (!isIP(ip) ||
+      !Number.isInteger(year) || year < 1 || year > 9999 ||
+      !Number.isInteger(month) || month < 1 || month > 12 ||
+      !Number.isInteger(day) || day < 1 || day > 31) {
+    return res.status(400).json({ msg: "A valid visitor IP and date are required." });
+  }
+
+  const visit = { month, day, year, ip, city: locationName(entry.city) || "hidden" };
+  const state = locationName(entry.state);
+  if (state) visit.state = state;
+  const row = [1, visit];
+  if (req.user || ip === "216.196.160.27") return res.status(200).json(row);
+
+  // Each legacy row is an array containing the visit object.
+  const sameDayVisit = {
+    ip,
+    year: { $in: [year, String(year)] },
+    month: { $in: [month, String(month)] },
+    day: { $in: [day, String(day)] },
+  };
+
   try {
-    const stats = await Stat.findOne({"_id": "65d4cbf67ee317d5ff4a7b1b"})
-    let checkr = JSON.stringify(stats.visitors).includes(JSON.stringify(req.body))    
-
-    if(req.body[1].ip =="216.196.160.27"){
-      console.log("Admin is here");
-    }else if(!checkr&&req.body[1].ip){
-      await Stat.findOneAndUpdate({
-        _id: "65ce67076d2f7f56c1057959"
-        // _id: "65d4cbf67ee317d5ff4a7b1b"//test collection
-      },{
-          $push:{
-            visitors: req.body
-        }
-      })
-      res.status(200).json(req.body);
-      console.log("On your BACK",req.body);
-    }else if(!req.body[1].ip){
-      console.log("No IP detected", req.body);
-    }else{
-      console.log("Existing visitor from", req.body[1].city, req.body[1].ip);
-    }
-    
-
-
-
+    await Stat.updateOne({
+      _id: VISITOR_STATS_ID,
+      visitors: { $not: { $elemMatch: { $elemMatch: sameDayVisit } } },
+    }, { $push: { visitors: row } });
+    return res.status(200).json(row);
   } catch (error) {
-    console.log("ERROR IN ADDING STAT",error);
-    res.status(400).json({msg:error.message})
+    console.error("Could not record visitor analytics.", error.name);
+    return res.status(500).json({ msg: "Could not record the visit." });
   }
 }
 
@@ -61,11 +69,10 @@ async function removeStat(req,res){
   }
 }
 
-async function indexStats(req,res){
+async function indexStats(req, res) {
+  res.set("Cache-Control", "private, no-store");
   try {
-    // const stats = await Stat.find({})
-    // const stats = await Stat.findOne({"_id": "65d4cbf67ee317d5ff4a7b1b"})//test collection
-    const stats = await Stat.findOne({"_id": "65ce67076d2f7f56c1057959"})
+    const stats = await Stat.findById(VISITOR_STATS_ID);
     res.status(200).json(stats);    
   } catch (error) {    
     res.status(400).json({ msg: error.message }); 

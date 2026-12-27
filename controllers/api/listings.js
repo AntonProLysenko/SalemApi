@@ -3,8 +3,6 @@ const stream = require("stream")
 const Listing = require("../../models/listing")
 const cloudinary = require("../../config/cloudinary")
 
-let currentListing = {id:null, available: null}
-
 module.exports = {
     getAllListings,
     availableListing,
@@ -124,7 +122,7 @@ async function getAllSummary(req, res) {
     console.log('Getting Summary of ALL listings')
     // old: .select('_id title rent selectedFile1 updatedAt available')
     const listings = await Listing.find({}).select('_id title rent photos updatedAt available')
-    console.log(`Got ALL listings summary: ${listings}`)
+    res.set('Cache-Control', 'no-store');
     res.status(200).json(listings);
   }catch(e){
     res.status(400).json({ msg: e.message });
@@ -165,13 +163,8 @@ async function deleteListing(req,res){
 async function updateListing(req,res){
   try {
     console.log("Incoming Update body:", req.body);
-    const id = req.params.id;
-    // req.body.available  = req.body.available === "on"? true : false;
-    
-    newListing = await Listing.findByIdAndUpdate(id, req.body)
-    // res.redirect(`/principal/${id}`)
-    console.log("Saved to DB:", newListing._id);
-    currentListing = newListing
+    const listing = await Listing.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    if (!listing) return res.status(404).json({ msg: "Listing not found" });
     res.status(201).json({status: 201}); //
   } catch (e) {
     console.error("Edit error:", e);
@@ -202,20 +195,10 @@ async function createListing(req, res) {
 //SHOW
 async function showListing(req, res) {
   try{
-    console.log("Showing Listing")
-    // console.log(req.params)
-    // console.log(req.params.id, req.params.available)
-    // console.log(currentListing.id, currentListing.available)
-    if (currentListing.id == req.params.id && currentListing.available == true){
-      console.log("\n\n\t\tListings matched")
-      res.status(200).json(currentListing);
-    }else{
-      console.log("Getting NEW Listing Details ", req.params.id)
-      const listing = await Listing.findById(req.params.id);
-      console.log("Got Listing", listing)
-      currentListing = listing
-      res.status(200).json(listing);
-    }
+    res.set('Cache-Control', 'no-store');
+    const listing = await Listing.findById(req.params.id);
+    if (!listing) return res.status(404).json({ msg: "Listing not found" });
+    res.status(200).json(listing);
   }catch(e){
     res.status(400).json({ msg: e.message });
   }  
